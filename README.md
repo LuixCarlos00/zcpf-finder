@@ -20,7 +20,59 @@ Exemplos de entrada aceitos:
 
 > A regra é simples: se a entrada tem **menos de 11 caracteres sem `X`**, o trecho digitado é tratado como o **meio** do CPF (posições 4–9). Se tiver `X`, a posição do `X` é respeitada literalmente.
 
-## Instalação
+## Instalação no Windows (para quem não é desenvolvedor)
+
+Um comando só: ele instala tudo o que falta (Python, bibliotecas e o navegador usado na busca do Jusbrasil), cria o atalho na Área de Trabalho e já abre o programa.
+
+**Requisitos:** Windows 10 ou 11, internet e uns 10 minutos na primeira vez. **Não** precisa ser administrador nem ter nada instalado antes.
+
+### Opção 1 — Um comando só (recomendado)
+
+1. Aperte a tecla **Windows**, digite **`PowerShell`** e abra o **Windows PowerShell** (a janela azul).
+2. Copie o comando abaixo, cole na janela (clique com o botão direito do mouse) e aperte **Enter**:
+
+   ```powershell
+   irm https://raw.githubusercontent.com/LuixCarlos00/zcpf-finder/main/instalar.ps1 | iex
+   ```
+
+3. Espere. O texto vai mostrando cada etapa (`==> ...`). **Não feche a janela** até aparecer:
+
+   ```
+   Pronto! Abra pelo atalho 'zCpf-finder' na Area de Trabalho.
+   ```
+
+   O programa abre sozinho no final.
+
+### Opção 2 — Baixando o projeto
+
+1. Nesta página do GitHub, clique em **Code → Download ZIP**.
+2. Clique com o botão direito no `.zip` baixado → **Extrair tudo...** → **Extrair**.
+3. Dentro da pasta extraída, dê **duplo clique em `instalar.bat`**.
+4. Se aparecer a tela azul **"O Windows protegeu o computador"**, clique em **Mais informações → Executar assim mesmo**. Isso acontece com qualquer script baixado da internet que não tem assinatura digital.
+5. Espere até aparecer `Pronto!` e aperte qualquer tecla para fechar.
+
+### O que o instalador faz
+
+| Etapa | Detalhe |
+|---|---|
+| Python | Instala o Python 3.12 só para o seu usuário, se ainda não tiver um 3.10+ com Tkinter (via `winget` ou pelo site oficial python.org) |
+| Programa | Copia o programa para `%LOCALAPPDATA%\Programs\zCpfFinder` |
+| Bibliotecas | Cria lá dentro um ambiente Python isolado com as bibliotecas do `requirements.txt` |
+| Navegador | Baixa o Chromium do Playwright (~150 MB), usado na busca do Jusbrasil |
+| Atalhos | Cria **"zCpf-finder"** na Área de Trabalho e no Menu Iniciar |
+| Desinstalação | Registra em **Configurações → Aplicativos → Aplicativos instalados** |
+
+Para **atualizar**, é só rodar o instalador de novo: ele troca o programa e atualiza as bibliotecas, mas mantém as buscas salvas (`resultados/`) e os cookies do Jusbrasil. Ao **desinstalar**, as buscas salvas são copiadas para `Documentos\zCpf-finder-resultados`.
+
+### Problemas comuns no Windows
+
+| Mensagem | Solução |
+|---|---|
+| `a execução de scripts foi desabilitada neste sistema` | Use a **Opção 2** (`instalar.bat`), que já libera a execução só para o instalador. |
+| `Nao foi possivel instalar o Python` | Instale o Python manualmente em [python.org/downloads](https://www.python.org/downloads/) marcando **"Add python.exe to PATH"** e rode o instalador de novo. |
+| `uma política de controle de aplicativo bloqueou esse arquivo` | O Windows barrou um programa sem assinatura digital (Controle Inteligente de Aplicativos ou regra da empresa). Em computador de empresa, peça liberação à TI. |
+
+## Instalação para desenvolvimento
 
 ```bash
 python -m venv venv
