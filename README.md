@@ -27,10 +27,14 @@ python -m venv venv
 source venv/bin/activate          # Linux/macOS
 # venv\Scripts\activate           # Windows
 
-pip install aiohttp
+pip install -r requirements.txt
+playwright install chromium       # navegador usado pela busca no Jusbrasil
+
+# Para desenvolver (inclui o pytest):
+pip install -r requirements-dev.txt
 ```
 
-Não precisa mais de Playwright nem de Chrome. Toda a comunicação é feita via `aiohttp` direto na API pública do Portal.
+A busca no Portal e as consultas de CNPJ usam só `aiohttp`. O Playwright é necessário apenas para a busca de pessoa com a fonte **Jusbrasil**.
 
 ## Interface gráfica
 
@@ -42,7 +46,7 @@ Quatro abas (atalhos `Ctrl+1` a `Ctrl+4`; `Esc` cancela a operação da aba atua
 
 - **Busca de pessoa:** uma tela só para CPF/máscara + nome, com a opção **Buscar em**:
   - **Portal da Transparência:** mesma busca por máscara do modo linha de comando, com prévia de quantos candidatos serão testados, botão Cancelar (ou `Esc`), exportação CSV/TXT e busca profunda no Jusbrasil quando há um único confirmado. Botão direito num resultado → "Abrir no Jusbrasil (navegador)".
-  - **Jusbrasil:** abre a busca de processos no navegador pelo CPF completo ou, sem ele, pelo nome (o Jusbrasil bloqueia consultas automáticas via Cloudflare).
+  - **Jusbrasil:** busca automatizada via Playwright por nome (obrigatório) + CPF/máscara, com filtros opcionais de UF e faixa etária. O navegador abre numa janela; na primeira execução pode ser preciso resolver o captcha manualmente. Os cookies ficam no perfil `.jusbrasil_profile/` (fora do git).
 - **Consulta CNPJ:** dados cadastrais pela [API pública do CNPJ.ws](https://docs.cnpj.ws/referencia-de-api/api-publica/consultando-cnpj) — resumo (situação, endereço, capital social, Simples/MEI), sócios, atividades (CNAE), inscrições estaduais e o JSON bruto, com opção de copiar o resumo ou salvar o JSON.
   - Limite da API: **3 consultas por minuto**. A tela mostra quantas restam e faz contagem regressiva quando o limite acaba.
   - CNPJs já consultados na sessão ficam em cache e não gastam consulta.
@@ -71,7 +75,9 @@ Estrutura:
 | `src/ui/servico_cnpj.py` | Fila + cache + limite compartilhados pelas abas de CNPJ |
 | `src/fila_cnpj.py` | Fila de consultas (sem interface, testável) |
 | `src/cnpj_ws.py` | Cliente da API do CNPJ.ws (validação, consulta, limite, extração de CNPJs de texto) |
-| `src/jusbrasil.py` | Scraping da página pública do Jusbrasil |
+| `src/jusbrasil.py` | URLs de busca e scraping da página pública do Jusbrasil |
+| `src/jusbrasil_playwright.py` | Busca automatizada no Jusbrasil via Playwright (nome + máscara de CPF) |
+| `requirements-dev.txt` | Dependências de desenvolvimento (`pytest`) |
 
 Testes: `pytest` (não acessam a rede).
 
