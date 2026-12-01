@@ -1,8 +1,9 @@
 """Aba "Busca de pessoa": CPF/máscara + nome, com a fonte escolhida na própria tela.
 
 Junta a antiga "Busca de CPF" e a "Busca por Nome" numa tela só:
-  - Portal da Transparência → máscara → candidatos → Portal (cpf_finder), + busca profunda no Jusbrasil;
-  - Jusbrasil → abre a busca no navegador pelo CPF completo ou pelo nome (jusbrasil.url_busca_pessoa).
+  - Portal da Transparência → máscara → candidatos → Portal (cpf_finder);
+  - Jusbrasil → Playwright automatizado (nome + máscara + UF + faixa etária),
+    exatamente como o script CLI jusbrasil_cpf_finder.py.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from tkinter import filedialog, messagebox, ttk
 
 import aiohttp
 
+from jusbrasil_playwright import run_search, JusbrasilResult, AGE_RANGES
 from caminhos import pasta_resultados
 from cpf_finder import _API_HEADERS, fmt, generate_candidates, names_match, query_term_status
 from jusbrasil import url_busca_pessoa
@@ -31,8 +33,9 @@ FONTE_JUSBRASIL = "jusbrasil"
 DICA_FONTE = (
     "Portal da Transparência: aceita CPF completo, meio do CPF ou máscara com X; gera os candidatos "
     "e consulta cada um. O nome (opcional) separa confirmados e divergentes.\n\n"
-    "Jusbrasil: abre a busca de processos no navegador — pelo CPF completo, ou pelo nome quando não "
-    "houver CPF completo. O Jusbrasil bloqueia consultas automáticas, por isso não roda dentro do programa."
+    "Jusbrasil: executa o script jusbrasil_cpf_finder.py via Playwright, com nome + máscara + UF "
+    "+ faixa etária. O navegador abre automaticamente; na 1ª vez pode ser preciso resolver o "
+    "captcha na janela. O perfil persistente guarda os cookies para as próximas execuções."
 )
 
 INTERVALO_FILA_MS = 100
@@ -67,7 +70,6 @@ UFS = ("AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "
        "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO")
 UF_TODAS = "Todas"
 # Faixa etária do Jusbrasil: rótulo amigável → valor do parâmetro ``faixaEtaria`` da URL.
-# Valores exatos do site (as quatro opções do seletor de idades).
 FAIXAS_ETARIAS: dict[str, str | None] = {
     "Qualquer idade": None,
     "Até 24 anos": "ate_24",
@@ -76,9 +78,10 @@ FAIXAS_ETARIAS: dict[str, str | None] = {
     "65 anos ou mais": "acima_de_64",
 }
 DICA_FILTROS_JUS = (
-    "Filtros opcionais da busca por nome no Jusbrasil (que abre no navegador).\n\n"
-    "UF e faixa etária estreitam os resultados, iguais aos filtros do próprio site. "
-    "Com CPF completo eles são ignorados, porque o CPF já é exato."
+    "Filtros da busca no Jusbrasil.\n\n"
+    "UF e faixa etária são repassadas ao script exatamente como o site espera "
+    "(parâmetros ``uf`` e ``faixaEtaria``). Com CPF completo, o Jusbrasil ignora UF/faixa, "
+    "porque o CPF já é exato."
 )
 
 
@@ -104,26 +107,14 @@ def descrever_entrada(raw: str) -> tuple[str, int] | None:
         mascara = "XXX" + limpo + "XX"
     else:
         mascara = limpo.ljust(11, "X")
-    # Os 2 últimos são dígitos verificadores calculados; só os X dos 9 primeiros multiplicam.
     total = 10 ** mascara[:9].count("X")
     return f"{mascara[:3]}.{mascara[3:6]}.{mascara[6:9]}-{mascara[9:]}", total
 
 
 class AbaPessoa(ttk.Frame):
-    """Busca de pessoa por CPF/máscara e nome, com escolha da fonte: Portal ou Jusbrasil.
-
-    - Portal: gera os candidatos da máscara e consulta o Portal da Transparência (cpf_finder).
-    - Jusbrasil: abre a busca no navegador, pelo CPF completo ou pelo nome. O Jusbrasil
-      bloqueia acesso automatizado (Cloudflare), então não há consulta por script aqui.
-    """
+    """Busca de pessoa por CPF/máscara e nome, com escolha da fonte: Portal ou Jusbrasil."""
 
     def __init__(self, pai: tk.Widget, tema: Tema):
-        """Monta a aba e começa a consumir a fila de eventos da busca.
-
-        Args:
-            pai (tk.Widget): notebook principal.
-            tema (Tema): tema ativo.
-        """
         super().__init__(pai, padding=(0, 12, 0, 0))
         self.tema = tema
         self.queue: queue.Queue = queue.Queue()
@@ -132,7 +123,9 @@ class AbaPessoa(ttk.Frame):
         self.searching = False
         self._cancelar = threading.Event()
         self._inicio = 0.0
-        self._falhas = 0  # candidatos cujas 3 tentativas no Portal se esgotaram
+        self._falhas = 0
+        self._jusbrasil_stop: threading.Event | None = None
+        self._jusbrasil_thread: threading.Thread | None = None
 
         self.columnconfigure(0, weight=1)
         self.rowconfigure(1, weight=1)
@@ -165,12 +158,12 @@ class AbaPessoa(ttk.Frame):
         self.entry_nome.grid(row=1, column=1, sticky="ew", pady=(6, 0))
         ttk.Label(cartao, style="Dica.TLabel", wraplength=360, justify=tk.LEFT,
                   text="Com nome, os registros são separados em confirmados e divergentes. "
-                       "No resultado, o botão direito abre a pessoa no Jusbrasil (navegador).",
+                       "No Jusbrasil (Playwright), o nome é obrigatório: a busca é feita por ele "
+                       "e o CPF/máscara filtra os resultados.",
                   ).grid(row=2, column=1, rowspan=2, sticky="nw", pady=(6, 0))
 
         ttk.Separator(cartao).grid(row=4, column=0, columnspan=2, sticky="ew", pady=14)
 
-        # Fonte da busca: decide se os controles do Portal (workers, match, SSL) se aplicam.
         fonte = ttk.Frame(cartao, style="Painel.TFrame")
         fonte.grid(row=5, column=0, columnspan=2, sticky="w", pady=(0, 10))
         ttk.Label(fonte, text="Buscar em", style="Secao.TLabel").pack(side=tk.LEFT, padx=(0, 12))
@@ -206,7 +199,7 @@ class AbaPessoa(ttk.Frame):
         self.btn_buscar = ttk.Button(linha, text="Buscar", command=self._on_search, style="Destaque.TButton")
         self.btn_buscar.grid(row=0, column=5, sticky="e")
 
-        # Filtros do Jusbrasil (UF + faixa etária): só aparecem com a fonte Jusbrasil.
+        # Filtros do Jusbrasil (UF + faixa etária + mostrar navegador).
         self.filtros_jus = ttk.Frame(cartao, style="Painel.TFrame")
         self.filtros_jus.grid(row=7, column=0, columnspan=2, sticky="w", pady=(12, 0))
         ttk.Label(self.filtros_jus, text="Filtros do Jusbrasil:", style="Painel.TLabel").pack(side=tk.LEFT)
@@ -217,9 +210,17 @@ class AbaPessoa(ttk.Frame):
         self.cmb_uf.pack(side=tk.LEFT, padx=(0, 16))
         ttk.Label(self.filtros_jus, text="Faixa etária", style="Painel.TLabel").pack(side=tk.LEFT, padx=(0, 4))
         self.cmb_faixa = ttk.Combobox(self.filtros_jus, values=list(FAIXAS_ETARIAS), state="readonly", width=18)
-        self.cmb_faixa.set(next(iter(FAIXAS_ETARIAS)))  # "Qualquer idade"
+        self.cmb_faixa.set(next(iter(FAIXAS_ETARIAS)))
         self.cmb_faixa.pack(side=tk.LEFT)
-        self.filtros_jus.grid_remove()  # começa oculto (fonte padrão é o Portal)
+
+        self.var_mostrar_navegador = tk.BooleanVar(value=True)
+        self.chk_mostrar_navegador = ttk.Checkbutton(
+            self.filtros_jus, text="Mostrar navegador (resolver captcha)",
+            variable=self.var_mostrar_navegador, style="Painel.TCheckbutton",
+        )
+        self.chk_mostrar_navegador.pack(side=tk.LEFT, padx=(20, 0))
+
+        self.filtros_jus.grid_remove()
 
         for entry in (self.entry_cpf, self.entry_nome):
             entry.bind("<Return>", lambda _e: self._on_search())
@@ -228,7 +229,6 @@ class AbaPessoa(ttk.Frame):
                                  *self._controles_portal, self.btn_limpar]
 
     def _ao_trocar_fonte(self):
-        """Opções de workers/match/SSL só valem para o Portal; no Jusbrasil ficam desativadas."""
         portal = self.var_fonte.get() == FONTE_PORTAL
         for w in self._controles_portal:
             w.configure(state="normal" if portal else "disabled")
@@ -236,11 +236,10 @@ class AbaPessoa(ttk.Frame):
             self.filtros_jus.grid_remove()
         else:
             self.filtros_jus.grid()
-        self.btn_buscar.configure(text="Buscar" if portal else "Abrir no Jusbrasil ↗")
+        self.btn_buscar.configure(text="Buscar" if portal else "Buscar no Jusbrasil")
         self._atualizar_previa()
 
     def _filtros_jusbrasil(self) -> tuple[str | None, str | None]:
-        """Lê UF e faixa etária escolhidas (None quando é "Todas"/"Qualquer idade")."""
         uf = self.cmb_uf.get()
         uf = None if uf in ("", UF_TODAS) else uf
         return uf, FAIXAS_ETARIAS.get(self.cmb_faixa.get())
@@ -292,7 +291,6 @@ class AbaPessoa(ttk.Frame):
         self.progress.grid(row=0, column=0, columnspan=2, sticky="ew")
         self.lbl_status = ttk.Label(rodape, text="Pronto.", style="Subtitulo.TLabel")
         self.lbl_status.grid(row=1, column=0, sticky="w", pady=(6, 0))
-        # O botão Cancelar só aparece (grid) enquanto há uma busca em andamento.
         self.btn_cancelar = ttk.Button(rodape, text="Cancelar", command=self.cancelar, style="Perigo.TButton")
 
     # ── Helpers de UI ──────────────────────────────────────────────────────
@@ -301,7 +299,6 @@ class AbaPessoa(ttk.Frame):
             self.lbl_status.configure(text=texto)
 
     def _atualizar_previa(self):
-        """Mostra abaixo do campo como a entrada será lida e quantos CPFs serão testados."""
         texto = self.var_cpf.get().strip()
         if getattr(self, "var_fonte", None) and self.var_fonte.get() == FONTE_JUSBRASIL:
             self._previa_jusbrasil(texto)
@@ -324,7 +321,6 @@ class AbaPessoa(ttk.Frame):
         self.notebook.tab(1, text=f"Divergentes  ({len(self.divergentes)})")
 
     def _set_buscando(self, ativo: bool):
-        """Trava/destrava os controles e mostra/esconde o botão Cancelar."""
         self.searching = ativo
         estado = "disabled" if ativo else "normal"
         for w in self._controles_busca:
@@ -336,6 +332,7 @@ class AbaPessoa(ttk.Frame):
             self.btn_cancelar.configure(state="normal", text="Cancelar")
             self.btn_cancelar.grid(row=1, column=1, sticky="e", pady=(6, 0))
         else:
+            self._ao_trocar_fonte()
             self.btn_cancelar.grid_remove()
             self.btn_csv.configure(state="normal" if self.confirmados else "disabled")
             self.btn_txt.configure(state="normal" if (self.confirmados or self.divergentes) else "disabled")
@@ -361,25 +358,13 @@ class AbaPessoa(ttk.Frame):
         self.entry_cpf.focus_set()
 
     def focar(self):
-        """Coloca o cursor no campo principal (chamado ao entrar na aba)."""
         self.entry_cpf.focus_set()
 
     def preencher(self, meio: str, nome: str) -> bool:
-        """Preenche a busca com o meio do CPF e o nome (vindo de um sócio). NÃO inicia a busca.
-
-        A busca continua sendo uma ação explícita do usuário (botão Buscar / Enter).
-
-        Args:
-            meio (str): 6 dígitos visíveis do CPF mascarado.
-            nome (str): nome do sócio, usado para separar confirmados e divergentes.
-
-        Returns:
-            bool: False se já houver uma busca em andamento (nada é alterado).
-        """
         if self.searching:
             self.lbl_status.configure(text="Há uma busca em andamento; aguarde ou cancele antes.")
             return False
-        self.var_fonte.set(FONTE_PORTAL)  # máscara de sócio só faz sentido no Portal
+        self.var_fonte.set(FONTE_PORTAL)
         self.var_cpf.set(f"{meio[:3]}.{meio[3:]}")
         self.entry_nome.delete(0, "end")
         self.entry_nome.insert(0, nome)
@@ -387,49 +372,188 @@ class AbaPessoa(ttk.Frame):
         self.btn_buscar.focus_set()
         return True
 
-    # ── Jusbrasil (navegador) ──────────────────────────────────────────────
+    # ── Jusbrasil (Playwright) ─────────────────────────────────────────────
     def _previa_jusbrasil(self, texto: str):
-        """Mesma prévia do Portal (máscara + nº de candidatos), avisando que o Jusbrasil não aceita máscara."""
-        previa = descrever_entrada(texto) if texto else None
-        if previa and previa[1] == 1:
-            self.lbl_previa.configure(text=f"{previa[0]}   ·   Jusbrasil: busca pelo CPF completo",
-                                      style="Previa.TLabel")
-        elif previa:
-            mascara, total = previa
+        """Agora o Jusbrasil roda via Playwright: qualquer máscara é válida (mas exige nome)."""
+        if not texto:
             self.lbl_previa.configure(
-                text=f"{mascara}   ·   até {formatar_numero(total)} candidatos   ·   valide no Portal primeiro",
-                style="PreviaAlerta.TLabel")
+                text="Jusbrasil: informe CPF/máscara + nome, ou só o nome para busca por nome.",
+                style="Dica.TLabel")
+            return
+        previa = descrever_entrada(texto)
+        if previa is None:
+            self.lbl_previa.configure(text="CPF/máscara inválida: use dígitos e X, no máximo 11.",
+                                      style="PreviaErro.TLabel")
+            return
+        mascara, total = previa
+        if total == 1:
+            self.lbl_previa.configure(
+                text=f"{mascara}   ·   busca direta no Jusbrasil (CPF completo)",
+                style="Previa.TLabel")
         else:
-            self.lbl_previa.configure(text="Jusbrasil: sem CPF, a busca usa o nome", style="Dica.TLabel")
+            plural = "candidato" if total == 1 else "candidatos"
+            estilo = "PreviaAlerta.TLabel" if total > LIMITE_CONFIRMACAO else "Previa.TLabel"
+            self.lbl_previa.configure(
+                text=f"{mascara}   ·   até {formatar_numero(total)} {plural} a testar no Jusbrasil",
+                style=estilo)
 
     def _buscar_jusbrasil(self):
-        previa = descrever_entrada(self.var_cpf.get().strip()) if self.var_cpf.get().strip() else None
-        if previa and previa[1] > 1:
-            # Máscara: o Jusbrasil não testa candidatos. O Portal filtra os que existem;
-            # cada resultado pode então ser aberto no Jusbrasil (botão direito).
-            mascara, total = previa
-            if messagebox.askyesno(
-                "Jusbrasil não aceita máscara",
-                f"{mascara} gera até {formatar_numero(total)} candidatos, e o Jusbrasil só busca "
-                "por CPF completo ou nome.\n\nValidar os candidatos no Portal da Transparência agora?\n"
-                "Depois, clique com o botão direito no resultado → \"Abrir no Jusbrasil\".",
-            ):
-                self.var_fonte.set(FONTE_PORTAL)
-                self._on_search()
-                return
-            if not self.entry_nome.get().strip():
-                return
+        """Executa a busca Jusbrasil via Playwright (mesmo fluxo do script CLI).
+
+        Fluxo: nome + CPF/máscara + UF + faixa etária.
+          - Com CPF: chama ``run_search`` (Playwright + stealth + delays), passando a
+            máscara NORMALIZADA (ex.: '456.789' → 'XXX.456.789-XX'). Nome é obrigatório
+            porque o script original pesquisa por ``q=nome`` e usa o CPF para filtrar.
+          - Sem CPF: abre a busca por nome no navegador do sistema (fallback antigo).
+        """
+        if self._jusbrasil_thread and self._jusbrasil_thread.is_alive():
+            self.log.escrever("Já existe uma busca Jusbrasil em andamento.", "aviso")
+            return
+
+        cpf = self.var_cpf.get().strip()
+        nome = self.entry_nome.get().strip()
         uf, faixa = self._filtros_jusbrasil()
-        try:
-            url = url_busca_pessoa(self.var_cpf.get(), self.entry_nome.get(), uf=uf, faixa_etaria=faixa)
-        except ValueError as e:
-            messagebox.showerror("Jusbrasil", str(e))
+
+        # ── Fallback: sem CPF, abre a busca por nome no navegador ──
+        if not cpf:
+            if not nome:
+                messagebox.showerror(
+                    "Jusbrasil",
+                    "Informe nome + CPF/máscara. Sem CPF, o Jusbrasil é aberto no navegador "
+                    "pelo nome.")
+                return
+            try:
+                url = url_busca_pessoa("", nome, uf=uf, faixa_etaria=faixa)
+            except ValueError as e:
+                messagebox.showerror("Jusbrasil", str(e))
+                return
+            webbrowser.open(url)
+            self.lbl_status.configure(text="Busca por nome aberta no navegador (Jusbrasil).")
+            return
+
+        # ── Playwright: nome é obrigatório (o script pesquisa por q=nome) ──
+        if not nome:
+            messagebox.showerror(
+                "Jusbrasil",
+                "Informe o nome. O script original pesquisa no Jusbrasil por nome "
+                "(q=nome) e usa o CPF/máscara para filtrar os resultados encontrados.")
             self.entry_nome.focus_set()
             return
-        webbrowser.open(url)
-        detalhe = " · ".join(filter(None, [uf, self.cmb_faixa.get() if faixa else None]))
-        self.lbl_status.configure(
-            text=f"Busca aberta no navegador (Jusbrasil{f' — {detalhe}' if detalhe else ''}).")
+
+        # ── Normaliza a máscara ('456.789' → 'XXX.456.789-XX') ──
+        previa = descrever_entrada(cpf)
+        if previa is None:
+            messagebox.showerror("Jusbrasil", "CPF/máscara inválida.")
+            self.entry_cpf.focus_set()
+            return
+        mascara, total = previa
+        if total > LIMITE_CONFIRMACAO and not messagebox.askyesno(
+            "Busca grande",
+            f"A máscara {mascara} gera até {formatar_numero(total)} candidatos.\n"
+            "Isso pode levar bastante tempo no Jusbrasil.\n\nDeseja continuar?",
+        ):
+            return
+
+        # Limpa resultados e entra em modo "buscando"
+        self._limpar_resultados()
+        self._jusbrasil_stop = threading.Event()
+        self._inicio = time.monotonic()
+        self._set_buscando(True)
+        self.progress.configure(maximum=max(1, total), value=0)
+        self.lbl_status.configure(text="Jusbrasil — iniciando Playwright…")
+        self.log.escrever("=" * 56)
+        self.log.escrever(
+            f"[*] Jusbrasil: nome={nome!r} mascara={mascara!r} "
+            f"uf={uf or 'Todas'} faixa={faixa or 'Qualquer'}")
+
+        headless = not self.var_mostrar_navegador.get()
+
+        def _worker():
+            try:
+                result = asyncio.run(run_search(
+                    nome=nome,
+                    cpf_mask=mascara,        # ← máscara NORMALIZADA, não o valor cru
+                    uf=uf,
+                    idade=faixa,
+                    headless=headless,
+                    wait_captcha=180,
+                    min_delay=3.0,
+                    max_delay=10.0,
+                    on_log=lambda m: self.after(0, self.log.escrever, m),
+                    on_progress=lambda d: self.after(0, self._on_jusbrasil_progress, d),
+                    stop_event=self._jusbrasil_stop,
+                ))
+                self.after(0, self._on_jusbrasil_done, result)
+            except Exception as e:
+                self.after(0, self.log.escrever, f"[ERRO] {type(e).__name__}: {e}", "erro")
+                self.after(0, self._on_jusbrasil_done, JusbrasilResult(error=str(e)))
+
+        self._jusbrasil_thread = threading.Thread(target=_worker, daemon=True)
+        self._jusbrasil_thread.start()
+
+    def _on_jusbrasil_progress(self, d: dict):
+        stage = d.get("stage")
+        if stage == "search":
+            page = d.get("page", "?")
+            total = d.get("total_pages", "?")
+            self.lbl_status.configure(text=f"Jusbrasil — página {page}/{total}  ·  {self._decorrido()}")
+        elif stage == "detail_start":
+            total = d.get("total", 0)
+            self.progress.configure(maximum=max(1, total), value=0)
+        elif stage == "detail":
+            cur = d.get("current", 0)
+            tot = d.get("total", 0)
+            self.progress.configure(value=cur)
+            self.lbl_status.configure(text=f"Jusbrasil — detalhe {cur}/{tot}  ·  {self._decorrido()}")
+        elif stage == "cpf_found":
+            self.log.escrever(f"✅ CPF compatível: {d['cpf']}", "ok")
+
+    def _on_jusbrasil_done(self, result: JusbrasilResult):
+        self._jusbrasil_stop = None
+
+        if result.error:
+            self._set_buscando(False)
+            self.log.escrever(f"[ERRO] {result.error}", "erro")
+            self.lbl_status.configure(text="Erro na busca Jusbrasil.")
+            messagebox.showerror("Jusbrasil", result.error)
+            return
+
+        if result.cpfs:
+            self._preencher_resultados_jusbrasil(result.cpfs, result.matched_urls)
+
+        self._set_buscando(False)
+
+        if result.cancelled:
+            self.log.escrever("[!] Busca cancelada pelo usuário.", "aviso")
+
+        if result.cpfs:
+            self.log.escrever(
+                f"=== {len(result.cpfs)} CPF(s) identificado(s) no Jusbrasil ===", "ok")
+            resumo = f"{len(result.cpfs)} CPF(s) encontrado(s) em {self._decorrido()}"
+            self.lbl_status.configure(
+                text=("Cancelado: " if result.cancelled else "Concluído: ") + resumo)
+            self.notebook.select(0)
+        else:
+            self.log.escrever("[!] Nenhum CPF pôde ser identificado no Jusbrasil.", "aviso")
+            self.lbl_status.configure(
+                text=("Cancelado." if result.cancelled else "Concluído: 0 CPFs encontrados."))
+
+    def _preencher_resultados_jusbrasil(self, cpfs: list[str], urls: list[str]):
+        nome = self.entry_nome.get().strip()
+        for cpf_fmt in cpfs:
+            entry = {
+                "cpf": cpf_fmt,
+                "nome": nome,
+                "cpf_parcial": "",
+                "skPessoa": "",
+                "relacao": "",
+            }
+            self.confirmados.append(entry)
+            self.tab_conf.inserir([entry[c[0]] for c in COLUNAS])
+        self._atualizar_abas()
+        if self.confirmados:
+            self.btn_csv.configure(state="normal")
+        self.btn_txt.configure(state="normal")
 
     def _jusbrasil_da_linha(self, tabela: Tabela):
         sel = tabela.tree.selection()
@@ -439,7 +563,7 @@ class AbaPessoa(ttk.Frame):
         webbrowser.open(url_busca_pessoa(cpf, tabela.tree.set(sel[0], "nome")))
         self._status(f"Jusbrasil aberto no navegador para {cpf}.")
 
-    # ── Busca ──────────────────────────────────────────────────────────────
+    # ── Busca (Portal) ─────────────────────────────────────────────────────
     def _on_search(self):
         if self.searching:
             return
@@ -488,7 +612,12 @@ class AbaPessoa(ttk.Frame):
         ).start()
 
     def cancelar(self):
-        """Pede o cancelamento da busca em andamento (botão Cancelar ou Esc)."""
+        if (self._jusbrasil_stop and not self._jusbrasil_stop.is_set()
+                and self._jusbrasil_thread and self._jusbrasil_thread.is_alive()):
+            self._jusbrasil_stop.set()
+            self.btn_cancelar.configure(state="disabled", text="Cancelando…")
+            self.log.escrever("Cancelamento solicitado (Jusbrasil)…", "aviso")
+            return
         if not self.searching or self._cancelar.is_set():
             return
         self._cancelar.set()
@@ -505,7 +634,6 @@ class AbaPessoa(ttk.Frame):
             conn = aiohttp.TCPConnector(limit=workers * 2, ssl=not insecure)
             async with aiohttp.ClientSession(headers=_API_HEADERS, connector=conn) as session:
                 async def process(cpf: str):
-                    # Cancelado: não dispara novas consultas, só drena as tarefas restantes.
                     if self._cancelar.is_set():
                         return
                     formatted = fmt(cpf)
@@ -515,7 +643,6 @@ class AbaPessoa(ttk.Frame):
                         recs, falhou = [], True
 
                     if falhou:
-                        # Esgotou as 3 tentativas: conta como falha, não como "não existe".
                         self.queue.put(("falha", formatted))
 
                     if recs:
@@ -566,7 +693,6 @@ class AbaPessoa(ttk.Frame):
 
                 elif kind == "falha":
                     self._falhas += 1
-                    # Só registra as primeiras no log para não poluir em buscas grandes.
                     if self._falhas <= 10:
                         self.log.escrever(f"✗ {msg[1]} — Portal não respondeu (após 3 tentativas)", "erro")
                     elif self._falhas == 11:
@@ -579,7 +705,6 @@ class AbaPessoa(ttk.Frame):
                     resumo = (f"{len(self.confirmados)} confirmado(s), {len(self.divergentes)} divergente(s) "
                               f"em {self._decorrido()}")
                     if self._falhas:
-                        # Falhas importam: um candidato que falhou pode ser o CPF certo não testado.
                         resumo += f"  ·  {self._falhas} falha(s) de rede"
                     if kind == "done":
                         self.lbl_status.configure(text=f"Concluído: {resumo}.")
@@ -604,7 +729,6 @@ class AbaPessoa(ttk.Frame):
 
         except queue.Empty:
             pass
-        # Progresso agregado por ciclo: evita redesenhar a barra milhares de vezes por segundo.
         self._aplicar_progresso(progresso)
         self.after(INTERVALO_FILA_MS, self._poll_queue)
 
