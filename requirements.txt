@@ -1,1 +1,4 @@
 aiohttp>=3.9
+playwright>=1.40
+beautifulsoup4>=4.12
+playwright-stealth>=2.0
