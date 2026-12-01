@@ -2,3 +2,22 @@
 *.html
 *.txt
 !requirements.txt
+!requirements-dev.txt
+
+# Buscas salvas e exportações (CSV/JSON/TXT) — dados pessoais, nunca versionar.
+resultados/
+
+__pycache__/
+.pytest_cache/
+
+# Ícones do app (exceção às regras de *.png/*.ico acima).
+!src/assets/
+!src/assets/*.png
+!src/assets/*.ico
+
+# Ambiente virtual.
+venv/
+.venv/
+
+# Perfil persistente do navegador do Jusbrasil (cookies/sessão) — nunca versionar.
+.jusbrasil_profile/
