@@ -1,9 +1,9 @@
-"""Atendente único da API do CNPJ.ws para todas as abas.
+"""Atendente único da API de CNPJ (BrasilAPI) para todas as abas.
 
 Junta fila, cache e limite de consultas num lugar só: as abas pedem
 ``servico.consultar(cnpj, callback, dono)`` e recebem o resultado na thread da
 interface. Assim a aba "Consulta CNPJ", a rede de empresas e o lote nunca
-estouram juntos o limite de 3 consultas por minuto.
+estouram juntos o limite de consultas por minuto.
 """
 
 from __future__ import annotations
@@ -13,7 +13,8 @@ import threading
 import tkinter as tk
 from collections.abc import Callable
 
-from cnpj_ws import Empresa, ErroCnpj, LimiteExcedido, LimitadorConsultas, consultar_cnpj
+from brasil_api import LIMITE_POR_MINUTO, consultar_cnpj_brasilapi
+from cnpj_ws import Empresa, ErroCnpj, LimiteExcedido, LimitadorConsultas
 from fila_cnpj import FilaCnpj, Retorno, Tarefa
 
 INTERVALO_MS = 250
@@ -22,16 +23,18 @@ INTERVALO_MS = 250
 class ServicoCnpj:
     """Executa uma consulta por vez, respeitando o limite, e devolve o resultado na thread da UI."""
 
-    def __init__(self, raiz: tk.Misc, consultar: Callable[[str], object] = consultar_cnpj):
+    def __init__(self, raiz: tk.Misc, consultar: Callable[[str], object] = consultar_cnpj_brasilapi,
+                 limite: int = LIMITE_POR_MINUTO):
         """Cria o serviço e inicia o laço de agendamento.
 
         Args:
             raiz (tk.Misc): qualquer widget, usado para ``after``.
             consultar (Callable[[str], Resposta]): função de consulta (injetável para testes).
+            limite (int): consultas por minuto aceitas pela fonte.
         """
         self.raiz = raiz
         self._consultar = consultar
-        self.limitador = LimitadorConsultas()
+        self.limitador = LimitadorConsultas(limite=limite)
         self.fila = FilaCnpj()
         self.cache: dict[str, Empresa] = {}
         self.em_andamento: Tarefa | None = None

@@ -141,7 +141,7 @@ def test_servico_entrega_resultados_cacheia_e_respeita_limite():
         return _Resp(d)
 
     raiz = _RaizFalsa()
-    serv = ServicoCnpj(raiz, consultar=consultar)
+    serv = ServicoCnpj(raiz, consultar=consultar, limite=3)
     recebidos = []
     for d in (A, B, C, D):
         serv.consultar(d, lambda dig, emp, erro: recebidos.append((dig, emp.razao_social, erro)), dono="lote")

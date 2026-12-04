@@ -8,7 +8,8 @@ import tkinter as tk
 from collections.abc import Callable
 from tkinter import filedialog, messagebox, ttk
 
-from cnpj_ws import LIMITE_POR_MINUTO, Empresa, extrair_cnpjs, formatar_cnpj, limpar_cnpj
+from brasil_api import LIMITE_POR_MINUTO
+from cnpj_ws import Empresa, extrair_cnpjs, formatar_cnpj, limpar_cnpj
 from caminhos import pasta_resultados
 from ui.servico_cnpj import ServicoCnpj
 from ui.tema import Tema, icone_dica
@@ -30,7 +31,7 @@ DICA_LOTE = (
     "Cole CNPJs em qualquer formato: um por linha, separados por vírgula, ou o conteúdo de uma "
     "planilha/CSV. Também dá para importar um arquivo .txt ou .csv.\n\n"
     "Números com 12–13 dígitos ganham zero à esquerda (o Excel costuma apagar). Repetidos são ignorados.\n\n"
-    f"Limite da API: {LIMITE_POR_MINUTO} por minuto — 30 CNPJs levam ~10 minutos. "
+    f"Limite: {LIMITE_POR_MINUTO} por minuto — 100 CNPJs levam ~{-(-100 // LIMITE_POR_MINUTO)} minutos. "
     "CNPJs já consultados nesta sessão saem na hora."
 )
 

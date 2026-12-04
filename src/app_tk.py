@@ -3,11 +3,11 @@
 Janela = cabeçalho (título + botão de tema) + abas principais:
   - "Busca de CPF"   → ui/aba_pessoa.py (CPF/máscara + nome; fonte Portal ou Jusbrasil)
   - "Busca de CNPJ"  → sub-abas:
-        · "Consulta"          → ui/aba_cnpj.py (API pública do CNPJ.ws)
+        · "Consulta"          → ui/aba_cnpj.py (BrasilAPI)
         · "Rede de empresas"  → ui/aba_rede.py (CNPJ → empresas-sócias, recursivo)
         · "Lote de CNPJs"     → ui/aba_lote.py (lista colada/importada)
 
-As sub-abas de CNPJ dividem um ServicoCnpj (fila + cache + limite de 3/min).
+As sub-abas de CNPJ dividem um ServicoCnpj (fila + cache + limite por minuto).
 A janela abre no tema escuro; o botão no cabeçalho alterna para o claro.
 Tema/estilos em ui/tema.py; componentes reutilizáveis em ui/widgets.py.
 """
@@ -60,7 +60,7 @@ class App:
         self.aba_pessoa = AbaPessoa(self.abas, self.tema)
 
         # ── Aba 2: Busca de CNPJ (contém um sub-notebook com 3 sub-abas) ──
-        # Um único serviço de CNPJ: as 3 sub-abas dividem fila, cache e o limite de 3/min.
+        # Um único serviço de CNPJ: as 3 sub-abas dividem fila, cache e o limite por minuto.
         self.servico_cnpj = ServicoCnpj(root)
         self.cnpj_container = ttk.Frame(self.abas, padding=(0, 10, 0, 0))
         self.cnpj_container.columnconfigure(0, weight=1)

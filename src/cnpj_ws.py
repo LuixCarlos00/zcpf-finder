@@ -42,15 +42,14 @@ class CnpjNaoEncontrado(ErroCnpj):
 
 
 class LimiteExcedido(ErroCnpj):
-    """A API respondeu 429: passou de 3 consultas por minuto.
+    """A API respondeu 429: passou do limite de consultas por minuto.
 
     Attributes:
         segundos (int): quanto tempo esperar antes de tentar de novo.
     """
 
     def __init__(self, segundos: int = 60):
-        super().__init__(f"Limite de {LIMITE_POR_MINUTO} consultas por minuto atingido. "
-                         f"Aguarde {segundos}s.")
+        super().__init__(f"Limite de consultas por minuto atingido. Aguarde {segundos}s.")
         self.segundos = segundos
 
 
@@ -533,18 +532,22 @@ class Resposta:
 def _mensagem_erro(corpo: bytes, padrao: str) -> str:
     try:
         dados = json.loads(corpo.decode("utf-8"))
-        return dados.get("detalhes") or dados.get("titulo") or padrao
+        # CNPJ.ws usa "detalhes"/"titulo"; BrasilAPI usa "message".
+        return dados.get("detalhes") or dados.get("titulo") or dados.get("message") or padrao
     except (ValueError, AttributeError):
         return padrao
 
 
-def consultar_cnpj(cnpj: str, timeout: int = TIMEOUT_PADRAO, abrir=urllib.request.urlopen) -> Resposta:
-    """Consulta um CNPJ na API pública.
+def consultar_cnpj(cnpj: str, timeout: int = TIMEOUT_PADRAO, abrir=urllib.request.urlopen,
+                   url_base: str = URL_BASE, montar=montar_empresa) -> Resposta:
+    """Consulta um CNPJ na API pública (CNPJ.ws por padrão; outra fonte via ``url_base``/``montar``).
 
     Args:
         cnpj (str): CNPJ com ou sem pontuação.
         timeout (int): tempo máximo da requisição, em segundos.
         abrir (Callable): função de abertura de URL (injetável para testes).
+        url_base (str): prefixo da URL; o CNPJ só com dígitos é concatenado no fim.
+        montar (Callable[[dict], Empresa]): tradutor do JSON da fonte para :class:`Empresa`.
 
     Returns:
         Resposta: empresa formatada e consultas restantes no minuto.
@@ -559,7 +562,7 @@ def consultar_cnpj(cnpj: str, timeout: int = TIMEOUT_PADRAO, abrir=urllib.reques
     if not cnpj_valido(digitos):
         raise CnpjInvalido("CNPJ inválido: confira os 14 dígitos.")
 
-    requisicao = urllib.request.Request(URL_BASE + digitos, headers=_HEADERS)
+    requisicao = urllib.request.Request(url_base + digitos, headers=_HEADERS)
     try:
         with abrir(requisicao, timeout=timeout) as resp:
             corpo = resp.read()
@@ -584,6 +587,6 @@ def consultar_cnpj(cnpj: str, timeout: int = TIMEOUT_PADRAO, abrir=urllib.reques
     except ValueError:
         raise ErroCnpj("A API devolveu uma resposta que não é JSON.") from None
     return Resposta(
-        empresa=montar_empresa(dados),
+        empresa=montar(dados),
         restantes=int(restantes) if str(restantes or "").isdigit() else None,
     )

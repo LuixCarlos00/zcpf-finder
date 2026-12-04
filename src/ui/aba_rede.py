@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from tkinter import filedialog, messagebox, ttk
 
+from brasil_api import LIMITE_POR_MINUTO
 from cnpj_ws import Empresa, cnpj_valido, formatar_cnpj, limpar_cnpj, meio_cpf
 from caminhos import pasta_resultados
 from ui.servico_cnpj import ServicoCnpj
@@ -33,7 +34,8 @@ DICA_REDE = (
     "Consulta o CNPJ informado e, para cada sócio que é EMPRESA, consulta também essa empresa "
     "— e assim por diante até a profundidade escolhida.\n\n"
     "Profundidade 1 = só a empresa e seus sócios. 2 = também as empresas-sócias dela. "
-    "Cada empresa gasta 1 consulta (limite de 3/min): o \"máximo de empresas\" evita redes enormes.\n\n"
+    f"Cada empresa gasta 1 consulta (limite de {LIMITE_POR_MINUTO}/min): o \"máximo de empresas\" "
+    "evita redes enormes.\n\n"
     "Sócios pessoa física são só listados (documento mascarado); não são pesquisados."
 )
 

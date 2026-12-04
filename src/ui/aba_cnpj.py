@@ -1,4 +1,4 @@
-"""Aba "Consulta CNPJ": dados cadastrais de empresa pela API pública do CNPJ.ws."""
+"""Aba "Consulta CNPJ": dados cadastrais de empresa pela BrasilAPI."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ import webbrowser
 from collections.abc import Callable
 from tkinter import filedialog, messagebox, ttk
 
+from brasil_api import LIMITE_POR_MINUTO
 from cnpj_ws import (
-    LIMITE_POR_MINUTO,
     CnpjInvalido,
     CnpjNaoEncontrado,
     Empresa,
@@ -27,7 +27,7 @@ from ui.widgets import Tabela, adicionar_cartao
 DONO = "consulta"
 
 DICA_API = (
-    "Os dados vêm da API pública do CNPJ.ws (base da Receita Federal).\n\n"
+    "Os dados vêm da BrasilAPI (base pública da Receita Federal).\n\n"
     f"Limite: {LIMITE_POR_MINUTO} consultas por minuto. Quando o limite acaba, o botão mostra "
     "quanto tempo falta.\n\n"
     "CNPJs já consultados nesta sessão ficam guardados e não gastam consulta de novo."

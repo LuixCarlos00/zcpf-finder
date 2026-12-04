@@ -99,8 +99,8 @@ Quatro abas (atalhos `Ctrl+1` a `Ctrl+4`; `Esc` cancela a operação da aba atua
 - **Busca de pessoa:** uma tela só para CPF/máscara + nome, com a opção **Buscar em**:
   - **Portal da Transparência:** mesma busca por máscara do modo linha de comando, com prévia de quantos candidatos serão testados, botão Cancelar (ou `Esc`), exportação CSV/TXT e busca profunda no Jusbrasil quando há um único confirmado. Botão direito num resultado → "Abrir no Jusbrasil (navegador)".
   - **Jusbrasil:** busca automatizada via Playwright por nome (obrigatório) + CPF/máscara, com filtros opcionais de UF e faixa etária. O navegador abre numa janela; na primeira execução pode ser preciso resolver o captcha manualmente. Os cookies ficam no perfil `.jusbrasil_profile/` (fora do git).
-- **Consulta CNPJ:** dados cadastrais pela [API pública do CNPJ.ws](https://docs.cnpj.ws/referencia-de-api/api-publica/consultando-cnpj) — resumo (situação, endereço, capital social, Simples/MEI), sócios, atividades (CNAE), inscrições estaduais e o JSON bruto, com opção de copiar o resumo ou salvar o JSON.
-  - Limite da API: **3 consultas por minuto**. A tela mostra quantas restam e faz contagem regressiva quando o limite acaba.
+- **Consulta CNPJ:** dados cadastrais pela [BrasilAPI](https://brasilapi.com.br/docs#tag/CNPJ) — resumo (situação, endereço, capital social, Simples/MEI), sócios, atividades (CNAE) e o JSON bruto, com opção de copiar o resumo ou salvar o JSON. A BrasilAPI não traz inscrições estaduais (a sub-aba fica vazia).
+  - Limite: **20 consultas por minuto**, teto definido pelo próprio programa (a BrasilAPI não publica limite). A tela mostra quantas restam e faz contagem regressiva quando o limite acaba.
   - CNPJs já consultados na sessão ficam em cache e não gastam consulta.
   - O CPF de sócio pessoa física é exibido mascarado (`***.123.456-**`), como a Receita publica; o JSON salvo mantém o que a API devolveu.
   - Botão "Processos no Jusbrasil ↗" abre a busca no navegador (o Jusbrasil bloqueia acesso automatizado via Cloudflare).
@@ -108,7 +108,7 @@ Quatro abas (atalhos `Ctrl+1` a `Ctrl+4`; `Esc` cancela a operação da aba atua
 - **Sócio pessoa física → Busca de pessoa:** na Rede ou na sub-aba "Sócios" da Consulta CNPJ, duplo clique (ou botão direito → "Buscar CPF deste sócio") leva à primeira aba com o meio do CPF e o nome já preenchidos. A busca **só começa quando você clica em Buscar** — um sócio por vez.
 - **Lote de CNPJs:** cole uma lista (qualquer formato, inclusive CSV) ou importe `.txt`/`.csv`; mostra válidos/inválidos e tempo estimado antes de começar, consulta todos e exporta CSV completo. Números de 12–13 dígitos ganham o zero à esquerda que o Excel costuma apagar.
 
-As três abas de CNPJ compartilham **uma única fila**, cache e o limite de 3/min: a consulta manual fura a fila, pedidos repetidos viram uma consulta só, e uma resposta 429 recoloca o pedido na fila em vez de perdê-lo. Duplo clique numa empresa da rede ou do lote abre o detalhe na aba "Consulta CNPJ" sem gastar consulta.
+As três abas de CNPJ compartilham **uma única fila**, cache e o limite por minuto: a consulta manual fura a fila, pedidos repetidos viram uma consulta só, e uma resposta 429 recoloca o pedido na fila em vez de perdê-lo. Duplo clique numa empresa da rede ou do lote abre o detalhe na aba "Consulta CNPJ" sem gastar consulta.
 
 Estrutura:
 
@@ -126,7 +126,8 @@ Estrutura:
 | `src/ui/aba_cnpj.py`, `aba_rede.py`, `aba_lote.py` | Abas de CNPJ |
 | `src/ui/servico_cnpj.py` | Fila + cache + limite compartilhados pelas abas de CNPJ |
 | `src/fila_cnpj.py` | Fila de consultas (sem interface, testável) |
-| `src/cnpj_ws.py` | Cliente da API do CNPJ.ws (validação, consulta, limite, extração de CNPJs de texto) |
+| `src/brasil_api.py` | Cliente da BrasilAPI (fonte de CNPJ em uso): traduz o JSON para `Empresa` |
+| `src/cnpj_ws.py` | Modelo `Empresa`, validação, formatação, limite, requisição HTTP e cliente do CNPJ.ws (fonte anterior) |
 | `src/jusbrasil.py` | URLs de busca e scraping da página pública do Jusbrasil |
 | `src/jusbrasil_playwright.py` | Busca automatizada no Jusbrasil via Playwright (nome + máscara de CPF) |
 | `requirements-dev.txt` | Dependências de desenvolvimento (`pytest`) |

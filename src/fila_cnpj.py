@@ -1,6 +1,6 @@
 """Fila de consultas de CNPJ compartilhada entre as abas (sem dependência de interface).
 
-Por que uma fila? A API pública aceita só 3 consultas por minuto. A rede de empresas
+Por que uma fila? A API de CNPJ tem limite de consultas por minuto. A rede de empresas
 e o lote podem pedir dezenas de CNPJs; a fila guarda os pedidos e entrega um por vez,
 quando o limite permite. Pedidos repetidos do mesmo CNPJ viram uma consulta só.
 """
