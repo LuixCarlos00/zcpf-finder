@@ -104,7 +104,7 @@ Quatro abas (atalhos `Ctrl+1` a `Ctrl+4`; `Esc` cancela a operação da aba atua
   - CNPJs já consultados na sessão ficam em cache e não gastam consulta.
   - O CPF de sócio pessoa física é exibido mascarado (`***.123.456-**`), como a Receita publica; o JSON salvo mantém o que a API devolveu.
   - Botão "Processos no Jusbrasil ↗" abre a busca no navegador (o Jusbrasil bloqueia acesso automatizado via Cloudflare).
-- **Rede de empresas:** a partir de um CNPJ, consulta automaticamente os sócios que são **empresas**, e os sócios delas, até a profundidade escolhida (1–4) e um máximo de empresas. Mostra tudo em árvore; sócios pessoa física são apenas listados (mascarados) e **não** são pesquisados automaticamente. Exporta CSV.
+- **Rede de empresas:** a partir de um CNPJ, consulta automaticamente os sócios que são **empresas**, e os sócios delas, até a profundidade escolhida e um máximo de empresas. Profundidade 1 = só a empresa informada; 2 = também as empresas-sócias dela; 3 e 4 = mais um andar cada. Mostra tudo em árvore; sócios pessoa física são apenas listados (mascarados) e **não** são pesquisados automaticamente. Exporta CSV.
 - **Sócio pessoa física → Busca de pessoa:** na Rede ou na sub-aba "Sócios" da Consulta CNPJ, duplo clique (ou botão direito → "Buscar CPF deste sócio") leva à primeira aba com o meio do CPF e o nome já preenchidos. A busca **só começa quando você clica em Buscar** — um sócio por vez.
 - **Lote de CNPJs:** cole uma lista (qualquer formato, inclusive CSV) ou importe `.txt`/`.csv`; mostra válidos/inválidos e tempo estimado antes de começar, consulta todos e exporta CSV completo. Números de 12–13 dígitos ganham o zero à esquerda que o Excel costuma apagar.
 

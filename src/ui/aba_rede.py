@@ -33,11 +33,35 @@ COLUNAS = (
 DICA_REDE = (
     "Consulta o CNPJ informado e, para cada sócio que é EMPRESA, consulta também essa empresa "
     "— e assim por diante até a profundidade escolhida.\n\n"
-    "Profundidade 1 = só a empresa e seus sócios. 2 = também as empresas-sócias dela. "
+    "Profundidade 1 = só a empresa informada (as empresas-sócias aparecem, mas não são consultadas). "
+    "2 = também as empresas-sócias dela. 3 e 4 = mais um andar cada. "
     f"Cada empresa gasta 1 consulta (limite de {LIMITE_POR_MINUTO}/min): o \"máximo de empresas\" "
     "evita redes enormes.\n\n"
     "Sócios pessoa física são só listados (documento mascarado); não são pesquisados."
 )
+
+
+def motivo_para_nao_consultar(nivel: int, max_prof: int, consultas: int, max_empresas: int) -> str | None:
+    """Decide se uma empresa-sócia encontrada na rede deve ser consultada.
+
+    Os níveis começam em 0 (empresa informada), então a profundidade N permite os níveis
+    0 a N-1: profundidade 1 consulta só a empresa informada; 2 consulta também as sócias dela.
+
+    Args:
+        nivel (int): nível que a empresa-sócia teria na árvore (nível do pai + 1).
+        max_prof (int): profundidade escolhida na tela (1 a 4).
+        consultas (int): empresas já colocadas na rede (inclui a inicial).
+        max_empresas (int): teto de empresas da rede.
+
+    Returns:
+        str | None: texto do status ("Fora da profundidade" ou "Limite de empresas"),
+        ou None se deve consultar.
+    """
+    if nivel >= max_prof:
+        return "Fora da profundidade"
+    if consultas >= max_empresas:
+        return "Limite de empresas"
+    return None
 
 
 @dataclass
@@ -244,11 +268,9 @@ class AbaRede(ttk.Frame):
                 self.tabela.inserir([formatar_cnpj(socio["cnpj"]), relacao, "", "", "Já listada"],
                                     tags=("suave",), pai=no.iid, texto=socio["nome"])
                 continue
-            if no.nivel + 1 > self._max_prof:
-                motivo = "Fora da profundidade"
-            elif self._consultas >= self._max_empresas:
-                motivo = "Limite de empresas"
-            else:
+            motivo = motivo_para_nao_consultar(no.nivel + 1, self._max_prof,
+                                               self._consultas, self._max_empresas)
+            if motivo is None:
                 self._enfileirar(socio["cnpj"], pai=no.iid, nivel=no.nivel + 1, relacao=relacao,
                                  nome=socio["nome"])
                 continue
